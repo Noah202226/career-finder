@@ -11,6 +11,52 @@ import { sendTransactionalEmail } from "./lib/email";
 
 const siteUrl = process.env.SITE_URL || "http://localhost:3000";
 
+function getTrustedOrigins(): string[] {
+  const extraOrigins = (process.env.TRUSTED_ORIGINS || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return Array.from(
+    new Set([
+      siteUrl,
+      "http://localhost:3000",
+      "http://localhost:3001",
+      "http://127.0.0.1:3000",
+      "https://career-finder-murex.vercel.app",
+      "https://*.vercel.app",
+      ...extraOrigins,
+    ]),
+  );
+}
+
+function resolveRequestOrigin(
+  source?: { headers?: Headers; request?: Request } | Request,
+): string {
+  const headers =
+    source && "headers" in source && source.headers
+      ? source.headers
+      : source && "request" in source
+        ? source.request?.headers
+        : undefined;
+  const origin = headers?.get("origin")?.trim();
+  if (!origin) return siteUrl;
+  try {
+    const parsed = new URL(origin);
+    if (
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname.endsWith(".vercel.app") ||
+      getTrustedOrigins().includes(parsed.origin)
+    ) {
+      return parsed.origin;
+    }
+  } catch {
+    // Fall back to configured siteUrl
+  }
+  return siteUrl;
+}
+
 export const authComponent = createClient<DataModel, typeof authSchema>(
   components.betterAuth,
   {
@@ -25,9 +71,11 @@ export const createAuthOptions = (
 ): BetterAuthOptions => {
   const googleClientId = process.env.GOOGLE_CLIENT_ID;
   const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const trustedOrigins = getTrustedOrigins();
 
   return {
     baseURL: siteUrl,
+    trustedOrigins,
     database: authComponent.adapter(ctx),
     emailAndPassword: {
       enabled: true,
@@ -46,22 +94,32 @@ export const createAuthOptions = (
     plugins: [
       convex({ authConfig }),
       magicLink({
-        async sendMagicLink({ email, url }) {
+        async sendMagicLink({ email, url }, request) {
+          const activeOrigin = resolveRequestOrigin(request);
+          let resolvedUrl = url;
+          try {
+            const parsed = new URL(url);
+            resolvedUrl = `${activeOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+          } catch {
+            // Keep original url if parsing fails
+          }
+
           await sendTransactionalEmail({
             to: email,
             subject: "Sign in to Career Finder",
-            html: `<p>Click the link below to sign in to your Career Finder workspace:</p><p><a href="${url}">Sign in to Career Finder</a></p><p>If you didn't request this link, you can safely ignore this email.</p>`,
-            text: `Sign in to Career Finder: ${url}`,
+            html: `<p>Click the link below to sign in to your Career Finder workspace:</p><p><a href="${resolvedUrl}">Sign in to Career Finder</a></p><p>If you didn't request this link, you can safely ignore this email.</p>`,
+            text: `Sign in to Career Finder: ${resolvedUrl}`,
             devFallbackLabel: "Magic Link Sign-In",
-            devFallbackUrl: url,
+            devFallbackUrl: resolvedUrl,
           });
         },
       }),
       organization({
         allowUserToCreateOrganization: true,
         creatorRole: "owner",
-        async sendInvitationEmail(data) {
-          const inviteUrl = `${siteUrl}/accept-invite/${data.id}`;
+        async sendInvitationEmail(data, request) {
+          const activeOrigin = resolveRequestOrigin(request);
+          const inviteUrl = `${activeOrigin}/accept-invite/${data.id}`;
           await sendTransactionalEmail({
             to: data.email,
             subject: `You're invited to join ${data.organization.name} on Career Finder`,

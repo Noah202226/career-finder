@@ -58,6 +58,7 @@ function SignInForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next") || "/";
+  const urlError = searchParams.get("error");
   const { backendMode, user } = useCareerStore();
 
   const [mode, setMode] = React.useState<"magic" | "password">("magic");
@@ -65,7 +66,12 @@ function SignInForm() {
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [googlePending, setGooglePending] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(() => {
+    if (urlError === "INVALID_TOKEN" || urlError === "EXPIRED_TOKEN") {
+      return "That magic link expired or was already used. Request a fresh link below.";
+    }
+    return urlError ? `Sign-in error: ${urlError}` : null;
+  });
   const [magicSent, setMagicSent] = React.useState(false);
 
   React.useEffect(() => {

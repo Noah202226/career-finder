@@ -2,9 +2,10 @@ import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
 import { betterAuth, type BetterAuthOptions } from "better-auth/minimal";
 import { magicLink, organization } from "better-auth/plugins";
+import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
-import { query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import authConfig from "./auth.config";
 import authSchema from "./betterAuth/schema";
 import { sendTransactionalEmail } from "./lib/email";
@@ -113,21 +114,26 @@ export const createAuthOptions = (
     plugins: [
       convex({ authConfig }),
       magicLink({
-        async sendMagicLink({ email, url }, request) {
+        expiresIn: 60 * 15,
+        async sendMagicLink({ email, url, token }, request) {
           const activeOrigin = resolveRequestOrigin(request);
-          let resolvedUrl = url;
+          let callbackURL = "/";
           try {
             const parsed = new URL(url);
-            resolvedUrl = `${activeOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+            callbackURL = parsed.searchParams.get("callbackURL") || "/";
           } catch {
-            // Keep original url if parsing fails
+            // Default to workspace root
           }
+
+          // Use an interstitial page so email security scanners / link prefetchers
+          // never consume the single-use verification token on automated GET requests.
+          const resolvedUrl = `${activeOrigin}/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callbackURL)}`;
 
           await sendTransactionalEmail({
             to: email,
             subject: "Sign in to Career Finder",
-            html: `<p>Click the link below to sign in to your Career Finder workspace:</p><p><a href="${resolvedUrl}">Sign in to Career Finder</a></p><p>If you didn't request this link, you can safely ignore this email.</p>`,
-            text: `Sign in to Career Finder: ${resolvedUrl}`,
+            html: `<p>Click the link below to sign in to your Career Finder workspace (valid for 15 minutes):</p><p><a href="${resolvedUrl}">Sign in to Career Finder</a></p><p>If you didn't request this link, you can safely ignore this email.</p>`,
+            text: `Sign in to Career Finder (valid for 15 minutes): ${resolvedUrl}`,
             devFallbackLabel: "Magic Link Sign-In",
             devFallbackUrl: resolvedUrl,
           });
@@ -173,5 +179,44 @@ export const getAuthCapabilities = query({
       ),
       resendEnabled: Boolean(process.env.RESEND_API_KEY),
     };
+  },
+});
+
+export const getPasswordStatus = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await authComponent.safeGetAuthUser(ctx);
+    if (!user) return { hasPassword: false };
+
+    const account = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: "account",
+      where: [
+        { field: "userId", value: String(user._id) },
+        { field: "providerId", value: "credential" },
+      ],
+    })) as { password?: string | null } | null;
+
+    return {
+      hasPassword: Boolean(account?.password),
+    };
+  },
+});
+
+export const setAccountPassword = mutation({
+  args: {
+    newPassword: v.string(),
+  },
+  handler: async (ctx, args) => {
+    if (args.newPassword.length < 8) {
+      throw new ConvexError("Password must be at least 8 characters.");
+    }
+
+    const { auth, headers } = await authComponent.getAuth(createAuth, ctx);
+    await auth.api.setPassword({
+      body: { newPassword: args.newPassword },
+      headers,
+    });
+
+    return { ok: true };
   },
 });

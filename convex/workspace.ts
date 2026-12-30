@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { authComponent } from "./auth";
 import { requireOrgAdmin, requireOrgMember } from "./lib/authz";
 import { seedOrganizationData } from "./lib/seed";
 
@@ -8,7 +9,15 @@ export const getWorkspaceData = query({
     organizationId: v.string(),
   },
   handler: async (ctx, args) => {
-    const auth = await requireOrgMember(ctx, args.organizationId);
+    const user = await authComponent.safeGetAuthUser(ctx);
+    if (!user) return null;
+
+    let auth;
+    try {
+      auth = await requireOrgMember(ctx, args.organizationId);
+    } catch {
+      return null;
+    }
 
     const [resumes, jobs, applications] = await Promise.all([
       ctx.db

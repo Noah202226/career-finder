@@ -17,6 +17,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AccountSecurityCard } from "@/components/auth/account-security-card";
 
 interface OrgMemberRow {
   id: string;
@@ -363,6 +364,9 @@ export default function WorkspaceSettingsPage() {
               </form>
             </Card>
           </div>
+
+          {/* Account Password Security */}
+          <AccountSecurityCard />
 
           {/* Members List */}
           <Card className="space-y-4 p-5">

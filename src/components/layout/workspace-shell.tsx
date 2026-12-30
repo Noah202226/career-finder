@@ -34,6 +34,7 @@ import {
   DialogRoot,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { PasswordSetupBanner } from "@/components/auth/password-setup-banner";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
@@ -43,7 +44,12 @@ const NAV_ITEMS = [
   { href: "/settings/workspace", label: "Workspace", icon: Settings },
 ] as const;
 
-const PUBLIC_AUTH_ROUTES = ["/sign-in", "/sign-up", "/accept-invite"];
+const PUBLIC_AUTH_ROUTES = [
+  "/sign-in",
+  "/sign-up",
+  "/accept-invite",
+  "/magic-link/verify",
+];
 
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -597,6 +603,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           id="main-content"
           className="mx-auto w-full max-w-[1440px] flex-1 p-4 md:p-6"
         >
+          {backendMode === "convex" && user ? <PasswordSetupBanner /> : null}
           {children}
         </main>
       </div>

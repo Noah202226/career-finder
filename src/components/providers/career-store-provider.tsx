@@ -2,7 +2,12 @@
 
 import * as React from "react";
 import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
-import { ConvexReactClient, useMutation, useQuery } from "convex/react";
+import {
+  ConvexReactClient,
+  useConvexAuth,
+  useMutation,
+  useQuery,
+} from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { authClient } from "@/lib/auth-client";
@@ -629,6 +634,7 @@ function UnauthenticatedConvexStore({
 function ConvexCareerStore({ children }: { children: React.ReactNode }) {
   const { data: sessionData, isPending: sessionPending } =
     authClient.useSession();
+  const [signingOut, setSigningOut] = React.useState(false);
 
   const user: AuthUserSummary | null = React.useMemo(
     () =>
@@ -643,26 +649,40 @@ function ConvexCareerStore({ children }: { children: React.ReactNode }) {
     [sessionData?.user],
   );
 
-  if (sessionPending || !user) {
+  React.useEffect(() => {
+    if (!user && signingOut) {
+      setSigningOut(false);
+    }
+  }, [user, signingOut]);
+
+  if (sessionPending || !user || signingOut) {
     return (
-      <UnauthenticatedConvexStore authLoading={sessionPending}>
+      <UnauthenticatedConvexStore authLoading={sessionPending || signingOut}>
         {children}
       </UnauthenticatedConvexStore>
     );
   }
 
   return (
-    <AuthenticatedConvexStore user={user}>{children}</AuthenticatedConvexStore>
+    <AuthenticatedConvexStore
+      user={user}
+      onBeginSignOut={() => setSigningOut(true)}
+    >
+      {children}
+    </AuthenticatedConvexStore>
   );
 }
 
 function AuthenticatedConvexStore({
   children,
   user,
+  onBeginSignOut,
 }: {
   children: React.ReactNode;
   user: AuthUserSummary;
+  onBeginSignOut: () => void;
 }) {
+  const { isAuthenticated: convexAuthenticated } = useConvexAuth();
   const sessionPending = false;
   const { data: activeOrgData, isPending: activeOrgPending } =
     authClient.useActiveOrganization();
@@ -775,7 +795,9 @@ function AuthenticatedConvexStore({
 
   const workspaceData = useQuery(
     api.workspace.getWorkspaceData,
-    user && activeOrgId ? { organizationId: activeOrgId } : "skip",
+    convexAuthenticated && user && activeOrgId
+      ? { organizationId: activeOrgId }
+      : "skip",
   );
 
   // Idempotently seed newly created workspaces when empty
@@ -886,8 +908,9 @@ function AuthenticatedConvexStore({
 
   const signOutUser = React.useCallback(async () => {
     provisionedForUserRef.current = null;
+    onBeginSignOut();
     await authClient.signOut();
-  }, []);
+  }, [onBeginSignOut]);
 
   const createResume = React.useCallback(
     (partial?: Partial<Pick<ResumeRecord, "title" | "targetRole">>) => {

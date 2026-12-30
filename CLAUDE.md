@@ -6,7 +6,13 @@ Follow all project rules and progressive-disclosure pointers in [`AGENTS.md`](./
 - Data model & store: `context/architecture.md`
 - UI tokens & Base UI components: `context/ui-guidelines.md`
 - Verification & release workflow: `context/workflows.md`
-- Workspace verification skill: `.agents/skills/verify-workspace/SKILL.md`
+
+## Shared Skills (Single Source of Truth)
+**Do not create `.claude/skills/` or duplicate skill files.** All agent skills live exclusively in `.agents/skills/` (indexed by `.agents/skills.json`):
+- Convex backend & auth skills: `.agents/skills/convex/SKILL.md` and `.agents/skills/convex/companions/`
+- UI/UX design intelligence: `.agents/skills/ui-ux-pro-max/SKILL.md` and `.agents/skills/ui-ux-pro-max/companions/`
+- Workspace verification: `.agents/skills/verify-workspace/SKILL.md`
+- Guided Git commit & push: `.agents/skills/git-push-workflow/SKILL.md`
 
 <!-- BEGIN:convex-agent-rules -->
 

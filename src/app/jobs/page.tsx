@@ -5,18 +5,20 @@ import Link from "next/link";
 import {
   Bookmark,
   BookmarkCheck,
-  Check,
   ExternalLink,
-  MapPin,
+  Globe,
+  Loader2,
   Plus,
+  RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { useCareerStore } from "@/components/providers/career-store-provider";
 import { computeJobMatch } from "@/lib/matching";
+import type { LiveJobListing, LiveJobsResponse } from "@/lib/live-jobs";
 import type { ExperienceLevel, WorkMode } from "@/lib/types";
+import { JobMatchCard } from "@/components/jobs/job-match-card";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,11 +41,24 @@ export default function JobsPage() {
     addSkillToActiveResume,
   } = useCareerStore();
 
+  const [viewMode, setViewMode] = React.useState<"live" | "workspace">("live");
   const [query, setQuery] = React.useState("");
   const [workMode, setWorkMode] = React.useState<"all" | WorkMode>("all");
   const [savedOnly, setSavedOnly] = React.useState(false);
   const [sortBy, setSortBy] = React.useState<"match" | "newest">("match");
+  const [liveSource, setLiveSource] = React.useState<
+    "all" | "jobicy" | "arbeitnow"
+  >("all");
   const [dialogOpen, setDialogOpen] = React.useState(false);
+
+  // Live remote jobs state
+  const [liveJobs, setLiveJobs] = React.useState<LiveJobListing[]>([]);
+  const [liveSourcesMeta, setLiveSourcesMeta] = React.useState<
+    LiveJobsResponse["sources"]
+  >([]);
+  const [liveLoading, setLiveLoading] = React.useState(true);
+  const [liveError, setLiveError] = React.useState<string | null>(null);
+  const [liveFetchedAt, setLiveFetchedAt] = React.useState<number | null>(null);
 
   // Add Job Form state
   const [title, setTitle] = React.useState("");
@@ -59,16 +74,55 @@ export default function JobsPage() {
   const [description, setDescription] = React.useState("");
   const [applyUrl, setApplyUrl] = React.useState("");
 
+  const fetchLiveJobs = React.useCallback(async () => {
+    setLiveLoading(true);
+    setLiveError(null);
+    try {
+      const res = await fetch("/api/jobs/live");
+      if (!res.ok) {
+        throw new Error(`Could not fetch live remote jobs (${res.status})`);
+      }
+      const data = (await res.json()) as LiveJobsResponse;
+      setLiveJobs(data.jobs);
+      setLiveSourcesMeta(data.sources);
+      setLiveFetchedAt(data.fetchedAt);
+    } catch (err) {
+      setLiveError(
+        err instanceof Error
+          ? err.message
+          : "Could not reach remote job boards right now.",
+      );
+    } finally {
+      setLiveLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void fetchLiveJobs();
+  }, [fetchLiveJobs]);
+
+  const savedWorkspaceKeys = React.useMemo(() => {
+    const keys = new Set<string>();
+    for (const job of state.jobs) {
+      keys.add(`${job.title.toLowerCase()}|${job.company.toLowerCase()}`);
+      if (job.applyUrl) keys.add(job.applyUrl.toLowerCase());
+    }
+    return keys;
+  }, [state.jobs]);
+
   const hasActiveFilters =
-    query.trim().length > 0 || workMode !== "all" || savedOnly;
+    viewMode === "live"
+      ? query.trim().length > 0 || liveSource !== "all"
+      : query.trim().length > 0 || workMode !== "all" || savedOnly;
 
   function resetFilters() {
     setQuery("");
     setWorkMode("all");
     setSavedOnly(false);
+    setLiveSource("all");
   }
 
-  const filteredJobs = React.useMemo(() => {
+  const filteredWorkspaceJobs = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return state.jobs
       .map((job) => ({
@@ -95,6 +149,53 @@ export default function JobsPage() {
         return b.job.createdAt - a.job.createdAt;
       });
   }, [state.jobs, activeResume, query, workMode, savedOnly, sortBy]);
+
+  const filteredLiveJobs = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return liveJobs
+      .map((job) => ({
+        job,
+        match: computeJobMatch(job, activeResume),
+      }))
+      .filter(({ job }) => {
+        if (
+          liveSource !== "all" &&
+          job.source.toLowerCase() !== liveSource
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        const haystack = [
+          job.title,
+          job.company,
+          job.location,
+          job.description,
+          job.source,
+          ...job.skills,
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(q);
+      })
+      .sort((a, b) => {
+        if (sortBy === "match") return b.match.score - a.match.score;
+        return b.job.createdAt - a.job.createdAt;
+      });
+  }, [liveJobs, activeResume, query, liveSource, sortBy]);
+
+  function handleSaveLiveJob(job: LiveJobListing) {
+    addJob({
+      title: job.title,
+      company: job.company,
+      location: job.location,
+      workMode: job.workMode,
+      salaryRange: job.salaryRange,
+      experienceLevel: job.experienceLevel,
+      skills: job.skills,
+      description: job.description,
+      applyUrl: job.applyUrl,
+    });
+  }
 
   function handleCreateJob(e: React.FormEvent) {
     e.preventDefault();
@@ -123,6 +224,7 @@ export default function JobsPage() {
     setDescription("");
     setApplyUrl("");
     setDialogOpen(false);
+    setViewMode("workspace");
   }
 
   return (
@@ -131,136 +233,217 @@ export default function JobsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Job Finder</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Filter curated roles, inspect live skill gaps against{" "}
+            Discover real remote jobs from legit job boards, scored live against{" "}
             <span className="font-medium text-foreground">
               {activeResume?.title ?? "your active resume"}
             </span>
-            , and track applications in one click.
+            .
           </p>
         </div>
 
-        <DialogRoot open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger
-            render={
-              <Button variant="primary" size="md">
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Add Job Listing
-              </Button>
-            }
-          />
-          <DialogContent
-            title="Add Job Listing"
-            description="Save an external role to score it against your resumes and track it in your pipeline."
+        <div className="flex flex-wrap items-center gap-2">
+          {viewMode === "live" ? (
+            <Button
+              variant="outline"
+              size="md"
+              disabled={liveLoading}
+              onClick={() => void fetchLiveJobs()}
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${liveLoading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              Refresh Feed
+            </Button>
+          ) : null}
+
+          <DialogRoot open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger
+              render={
+                <Button variant="primary" size="md">
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add Custom Job
+                </Button>
+              }
+            />
+            <DialogContent
+              title="Add Job Listing"
+              description="Save an external role to score it against your resumes and track it in your pipeline."
+            >
+              <form onSubmit={handleCreateJob} className="space-y-3.5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-medium">
+                    <span>Role Title *</span>
+                    <Input
+                      required
+                      placeholder="Senior Frontend Engineer"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-medium">
+                    <span>Company *</span>
+                    <Input
+                      required
+                      placeholder="Acme Corp"
+                      value={company}
+                      onChange={(e) => setCompany(e.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="space-y-1 text-xs font-medium">
+                    <span>Location</span>
+                    <Input
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-medium">
+                    <span>Work Mode</span>
+                    <select
+                      value={jobWorkMode}
+                      onChange={(e) =>
+                        setJobWorkMode(e.target.value as WorkMode)
+                      }
+                      className="flex h-9 w-full rounded-lg border border-border bg-card px-2.5 text-sm text-foreground transition-colors duration-150 hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="remote">Remote</option>
+                      <option value="hybrid">Hybrid</option>
+                      <option value="onsite">Onsite</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-medium">
+                    <span>Level</span>
+                    <select
+                      value={experienceLevel}
+                      onChange={(e) =>
+                        setExperienceLevel(e.target.value as ExperienceLevel)
+                      }
+                      className="flex h-9 w-full rounded-lg border border-border bg-card px-2.5 text-sm text-foreground transition-colors duration-150 hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="mid">Mid</option>
+                      <option value="senior">Senior</option>
+                      <option value="staff">Staff</option>
+                      <option value="lead">Lead</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-medium">
+                    <span>Salary Range</span>
+                    <Input
+                      value={salaryRange}
+                      onChange={(e) => setSalaryRange(e.target.value)}
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-medium">
+                    <span>Posting URL</span>
+                    <Input
+                      type="url"
+                      placeholder="https://..."
+                      value={applyUrl}
+                      onChange={(e) => setApplyUrl(e.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1 text-xs font-medium">
+                  <span>Key Skills (comma-separated)</span>
+                  <Input
+                    value={skillsText}
+                    onChange={(e) => setSkillsText(e.target.value)}
+                  />
+                </label>
+
+                <label className="block space-y-1 text-xs font-medium">
+                  <span>Role Summary</span>
+                  <Textarea
+                    placeholder="Key responsibilities, team focus, or interview notes..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                  />
+                </label>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => setDialogOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" variant="primary">
+                    Save Listing
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </DialogRoot>
+        </div>
+      </div>
+
+      {/* Mode Switcher: Live Remote Feed vs Workspace Saved Jobs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-1">
+          <button
+            type="button"
+            aria-pressed={viewMode === "live"}
+            onClick={() => setViewMode("live")}
+            className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              viewMode === "live"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
           >
-            <form onSubmit={handleCreateJob} className="space-y-3.5">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 text-xs font-medium">
-                  <span>Role Title *</span>
-                  <Input
-                    required
-                    placeholder="Senior Frontend Engineer"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-medium">
-                  <span>Company *</span>
-                  <Input
-                    required
-                    placeholder="Acme Corp"
-                    value={company}
-                    onChange={(e) => setCompany(e.target.value)}
-                  />
-                </label>
-              </div>
+            <Globe className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            Live Remote Jobs
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">
+              {liveJobs.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "workspace"}
+            onClick={() => setViewMode("workspace")}
+            className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              viewMode === "workspace"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+            Workspace Jobs
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">
+              {state.jobs.length}
+            </span>
+          </button>
+        </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="space-y-1 text-xs font-medium">
-                  <span>Location</span>
-                  <Input
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-medium">
-                  <span>Work Mode</span>
-                  <select
-                    value={jobWorkMode}
-                    onChange={(e) => setJobWorkMode(e.target.value as WorkMode)}
-                    className="flex h-9 w-full rounded-lg border border-border bg-card px-2.5 text-sm text-foreground transition-colors duration-150 hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="remote">Remote</option>
-                    <option value="hybrid">Hybrid</option>
-                    <option value="onsite">Onsite</option>
-                  </select>
-                </label>
-                <label className="space-y-1 text-xs font-medium">
-                  <span>Level</span>
-                  <select
-                    value={experienceLevel}
-                    onChange={(e) =>
-                      setExperienceLevel(e.target.value as ExperienceLevel)
-                    }
-                    className="flex h-9 w-full rounded-lg border border-border bg-card px-2.5 text-sm text-foreground transition-colors duration-150 hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <option value="mid">Mid</option>
-                    <option value="senior">Senior</option>
-                    <option value="staff">Staff</option>
-                    <option value="lead">Lead</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 text-xs font-medium">
-                  <span>Salary Range</span>
-                  <Input
-                    value={salaryRange}
-                    onChange={(e) => setSalaryRange(e.target.value)}
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-medium">
-                  <span>Posting URL</span>
-                  <Input
-                    type="url"
-                    placeholder="https://..."
-                    value={applyUrl}
-                    onChange={(e) => setApplyUrl(e.target.value)}
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1 text-xs font-medium">
-                <span>Key Skills (comma-separated)</span>
-                <Input
-                  value={skillsText}
-                  onChange={(e) => setSkillsText(e.target.value)}
-                />
-              </label>
-
-              <label className="block space-y-1 text-xs font-medium">
-                <span>Role Summary</span>
-                <Textarea
-                  placeholder="Key responsibilities, team focus, or interview notes..."
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary">
-                  Save Listing
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </DialogRoot>
+        {viewMode === "live" && liveSourcesMeta.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span>Sources:</span>
+            {liveSourcesMeta.map((src) => (
+              <Badge
+                key={src.name}
+                variant={src.ok ? "outline" : "warning"}
+                className="tabular-nums"
+              >
+                {src.name} ({src.count})
+              </Badge>
+            ))}
+            {liveFetchedAt ? (
+              <span>
+                Updated{" "}
+                {new Date(liveFetchedAt).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Filter Bar */}
@@ -278,7 +461,7 @@ export default function JobsPage() {
               id="job-search-input"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by role, company, or skill (e.g. Next.js, Design Systems, Convex)..."
+              placeholder="Search by role, company, or skill (e.g. React, Python, Design, Marketing)..."
               className="pl-9 pr-9"
             />
             {query.length > 0 ? (
@@ -294,28 +477,47 @@ export default function JobsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {(["all", "remote", "hybrid", "onsite"] as const).map((mode) => (
-              <Button
-                key={mode}
-                size="sm"
-                variant={workMode === mode ? "primary" : "outline"}
-                aria-pressed={workMode === mode}
-                onClick={() => setWorkMode(mode)}
-                className="capitalize"
-              >
-                {mode}
-              </Button>
-            ))}
+            {viewMode === "live" ? (
+              (["all", "jobicy", "arbeitnow"] as const).map((src) => (
+                <Button
+                  key={src}
+                  size="sm"
+                  variant={liveSource === src ? "primary" : "outline"}
+                  aria-pressed={liveSource === src}
+                  onClick={() => setLiveSource(src)}
+                  className="capitalize"
+                >
+                  {src === "all" ? "All Boards" : src}
+                </Button>
+              ))
+            ) : (
+              <>
+                {(["all", "remote", "hybrid", "onsite"] as const).map(
+                  (mode) => (
+                    <Button
+                      key={mode}
+                      size="sm"
+                      variant={workMode === mode ? "primary" : "outline"}
+                      aria-pressed={workMode === mode}
+                      onClick={() => setWorkMode(mode)}
+                      className="capitalize"
+                    >
+                      {mode}
+                    </Button>
+                  ),
+                )}
 
-            <Button
-              size="sm"
-              variant={savedOnly ? "primary" : "outline"}
-              aria-pressed={savedOnly}
-              onClick={() => setSavedOnly((prev) => !prev)}
-            >
-              <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
-              Saved
-            </Button>
+                <Button
+                  size="sm"
+                  variant={savedOnly ? "primary" : "outline"}
+                  aria-pressed={savedOnly}
+                  onClick={() => setSavedOnly((prev) => !prev)}
+                >
+                  <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                  Saved
+                </Button>
+              </>
+            )}
 
             <select
               aria-label="Sort jobs"
@@ -331,8 +533,23 @@ export default function JobsPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs text-muted-foreground">
           <span role="status" aria-live="polite" className="tabular-nums">
-            Showing <strong className="text-foreground">{filteredJobs.length}</strong>{" "}
-            of {state.jobs.length} roles
+            {viewMode === "live" ? (
+              <>
+                Showing{" "}
+                <strong className="text-foreground">
+                  {filteredLiveJobs.length}
+                </strong>{" "}
+                of {liveJobs.length} live remote openings
+              </>
+            ) : (
+              <>
+                Showing{" "}
+                <strong className="text-foreground">
+                  {filteredWorkspaceJobs.length}
+                </strong>{" "}
+                of {state.jobs.length} workspace roles
+              </>
+            )}
           </span>
           {hasActiveFilters ? (
             <button
@@ -346,213 +563,228 @@ export default function JobsPage() {
         </div>
       </Card>
 
-      {/* Job Cards */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {filteredJobs.map(({ job, match }) => {
-          const trackedApp = state.applications.find((a) => a.jobId === job.id);
-          const totalSkills =
-            match.matchedSkills.length + match.missingSkills.length;
-          const barColor =
-            match.score >= 75
-              ? "bg-emerald-500"
-              : match.score >= 50
-                ? "bg-primary"
-                : "bg-amber-500";
-
-          return (
-            <Card
-              key={job.id}
-              interactive
-              className="flex flex-col justify-between p-5"
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-base font-semibold tracking-tight">
-                        {job.title}
-                      </h2>
-                      <Badge
-                        variant={
-                          match.score >= 75
-                            ? "success"
-                            : match.score >= 50
-                              ? "accent"
-                              : "warning"
-                        }
-                        className="tabular-nums"
-                      >
-                        <Sparkles
-                          className="mr-1 h-3 w-3"
-                          aria-hidden="true"
-                        />
-                        {match.score}% match
-                      </Badge>
-                    </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {job.company}
-                      </span>
-                      <span aria-hidden="true">•</span>
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3 w-3" aria-hidden="true" />
-                        {job.location}
-                      </span>
-                      <span aria-hidden="true">•</span>
-                      <span className="capitalize">{job.workMode}</span>
-                      <span aria-hidden="true">•</span>
-                      <span>{job.salaryRange}</span>
-                    </p>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-pressed={job.isSaved}
-                      onClick={() => toggleSaveJob(job.id)}
-                      aria-label={job.isSaved ? "Unsave job" : "Save job"}
-                    >
-                      {job.isSaved ? (
-                        <BookmarkCheck
-                          className="h-4 w-4 text-primary"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Bookmark
-                          className="h-4 w-4 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => deleteJob(job.id)}
-                      aria-label={`Remove ${job.title}`}
-                    >
-                      <Trash2
-                        className="h-4 w-4 text-muted-foreground hover:text-destructive"
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Match bar */}
-                <div className="flex items-center gap-2.5">
-                  <div
-                    role="progressbar"
-                    aria-label={`${job.title} match score`}
-                    aria-valuenow={match.score}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-                  >
-                    <div
-                      className={`h-full rounded-full ${barColor}`}
-                      style={{ width: `${match.score}%` }}
-                    />
-                  </div>
-                  <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
-                    {match.matchedSkills.length}/{totalSkills} skills matched
-                  </span>
-                </div>
-
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  {job.description}
-                </p>
-
-                {/* Skills with live match indicator */}
-                <div className="flex flex-wrap gap-1.5">
-                  {match.matchedSkills.map((skill) => (
-                    <Badge key={skill} variant="success">
-                      <Check className="mr-1 h-3 w-3" aria-hidden="true" />
-                      {skill}
-                    </Badge>
-                  ))}
-                  {match.missingSkills.map((skill) => (
-                    <button
-                      key={skill}
-                      type="button"
-                      onClick={() => addSkillToActiveResume(skill)}
-                      aria-label={`Add ${skill} to active resume`}
-                      title="Click to add this skill to your active resume"
-                      className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 hover:border-primary hover:bg-accent/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                      {skill}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
-                <span className="text-xs text-muted-foreground">
-                  Posted {job.postedLabel} • Level:{" "}
-                  <span className="capitalize">{job.experienceLevel}</span>
-                </span>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={job.applyUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Listing
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                  {trackedApp ? (
-                    <Link href="/tracker">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="capitalize"
-                      >
-                        Tracked: {trackedApp.stage}
-                      </Button>
-                    </Link>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() =>
-                        trackApplication(
-                          job.id,
-                          activeResume?.id ?? "",
-                          "applied",
-                          `Applied using ${activeResume?.title ?? "active resume"}.`,
-                        )
-                      }
-                    >
-                      Apply & Track
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Card>
-          );
-        })}
-      </div>
-
-      {filteredJobs.length === 0 ? (
-        <Card className="p-10 text-center">
-          <p className="text-sm font-semibold">No matching jobs found</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Try clearing your filters or add a new custom job listing.
-          </p>
-          {hasActiveFilters ? (
+      {/* LIVE REMOTE JOBS VIEW */}
+      {viewMode === "live" ? (
+        liveError ? (
+          <Card className="p-8 text-center">
+            <p className="text-sm font-semibold text-destructive">{liveError}</p>
             <Button
               variant="outline"
               size="sm"
-              onClick={resetFilters}
+              onClick={() => void fetchLiveJobs()}
               className="mt-4"
             >
-              Reset filters
+              Try Again
             </Button>
+          </Card>
+        ) : liveLoading && liveJobs.length === 0 ? (
+          <Card className="flex items-center justify-center gap-2.5 p-12 text-sm text-muted-foreground">
+            <Loader2
+              className="h-4 w-4 animate-spin text-primary"
+              aria-hidden="true"
+            />
+            Fetching live remote jobs from Jobicy & Arbeitnow...
+          </Card>
+        ) : (
+          <>
+            <div className="grid gap-4 lg:grid-cols-2">
+              {filteredLiveJobs.map(({ job, match }) => {
+                const alreadySaved =
+                  savedWorkspaceKeys.has(
+                    `${job.title.toLowerCase()}|${job.company.toLowerCase()}`,
+                  ) || savedWorkspaceKeys.has(job.applyUrl.toLowerCase());
+
+                return (
+                  <JobMatchCard
+                    key={job.id}
+                    job={job}
+                    match={match}
+                    sourceLabel={job.source}
+                    onAddMissingSkill={addSkillToActiveResume}
+                    footerActions={
+                      <>
+                        {alreadySaved ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setViewMode("workspace")}
+                          >
+                            <BookmarkCheck
+                              className="h-3.5 w-3.5 text-primary"
+                              aria-hidden="true"
+                            />
+                            In Workspace
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleSaveLiveJob(job)}
+                          >
+                            <Bookmark
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Save to Workspace
+                          </Button>
+                        )}
+                        <a
+                          href={job.applyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          Apply
+                          <ExternalLink
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      </>
+                    }
+                  />
+                );
+              })}
+            </div>
+
+            {filteredLiveJobs.length === 0 ? (
+              <Card className="p-10 text-center">
+                <p className="text-sm font-semibold">
+                  No live remote jobs match your filter
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Try another keyword or clear your filters to browse all live
+                  postings.
+                </p>
+                {hasActiveFilters ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={resetFilters}
+                    className="mt-4"
+                  >
+                    Reset filters
+                  </Button>
+                ) : null}
+              </Card>
+            ) : null}
+          </>
+        )
+      ) : (
+        /* WORKSPACE SAVED JOBS VIEW */
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {filteredWorkspaceJobs.map(({ job, match }) => {
+              const trackedApp = state.applications.find(
+                (a) => a.jobId === job.id,
+              );
+
+              return (
+                <JobMatchCard
+                  key={job.id}
+                  job={job}
+                  match={match}
+                  showWorkMode
+                  onAddMissingSkill={addSkillToActiveResume}
+                  headerActions={
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-pressed={job.isSaved}
+                        onClick={() => toggleSaveJob(job.id)}
+                        aria-label={job.isSaved ? "Unsave job" : "Save job"}
+                      >
+                        {job.isSaved ? (
+                          <BookmarkCheck
+                            className="h-4 w-4 text-primary"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Bookmark
+                            className="h-4 w-4 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => deleteJob(job.id)}
+                        aria-label={`Remove ${job.title}`}
+                      >
+                        <Trash2
+                          className="h-4 w-4 text-muted-foreground hover:text-destructive"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </>
+                  }
+                  footerActions={
+                    <>
+                      <a
+                        href={job.applyUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        Listing
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                      {trackedApp ? (
+                        <Link href="/tracker">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="capitalize"
+                          >
+                            Tracked: {trackedApp.stage}
+                          </Button>
+                        </Link>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() =>
+                            trackApplication(
+                              job.id,
+                              activeResume?.id ?? "",
+                              "applied",
+                              `Applied using ${activeResume?.title ?? "active resume"}.`,
+                            )
+                          }
+                        >
+                          Apply & Track
+                        </Button>
+                      )}
+                    </>
+                  }
+                />
+              );
+            })}
+          </div>
+
+          {filteredWorkspaceJobs.length === 0 ? (
+            <Card className="p-10 text-center">
+              <p className="text-sm font-semibold">No matching jobs found</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Save roles from the Live Remote Jobs tab or add a custom job
+                listing.
+              </p>
+              {hasActiveFilters ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={resetFilters}
+                  className="mt-4"
+                >
+                  Reset filters
+                </Button>
+              ) : null}
+            </Card>
           ) : null}
-        </Card>
-      ) : null}
+        </>
+      )}
     </div>
   );
 }

@@ -17,7 +17,8 @@ Read only the relevant doc before editing:
 ## Non-Negotiable Rules
 1. Never commit `.env.local`, API keys, or Convex admin tokens.
 2. Always preserve **Local Browser Mode** fallback so the app runs cleanly without `NEXT_PUBLIC_CONVEX_URL`.
-3. Run `npm run typecheck`, `npm run lint` (0 errors, 0 warnings), and `npm run build` before finishing a feature or pushing.
+3. Never create `.claude/skills/` or duplicate skill copies — `.agents/skills/` (with companion directories registered in `.agents/skills.json`) is the single source of truth for all agents, including Claude Code.
+4. Run `npm run typecheck`, `npm run lint` (0 errors, 0 warnings), and `npm run build` before finishing a feature or pushing.
 
 <!-- BEGIN:convex-agent-rules -->
 

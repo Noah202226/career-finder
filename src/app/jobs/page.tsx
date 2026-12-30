@@ -47,7 +47,7 @@ export default function JobsPage() {
   const [savedOnly, setSavedOnly] = React.useState(false);
   const [sortBy, setSortBy] = React.useState<"match" | "newest">("match");
   const [liveSource, setLiveSource] = React.useState<
-    "all" | "jobicy" | "arbeitnow"
+    "all" | "onlinejobs.ph" | "jobicy" | "arbeitnow"
   >("all");
   const [dialogOpen, setDialogOpen] = React.useState(false);
 
@@ -478,18 +478,24 @@ export default function JobsPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             {viewMode === "live" ? (
-              (["all", "jobicy", "arbeitnow"] as const).map((src) => (
-                <Button
-                  key={src}
-                  size="sm"
-                  variant={liveSource === src ? "primary" : "outline"}
-                  aria-pressed={liveSource === src}
-                  onClick={() => setLiveSource(src)}
-                  className="capitalize"
-                >
-                  {src === "all" ? "All Boards" : src}
-                </Button>
-              ))
+              (["all", "onlinejobs.ph", "jobicy", "arbeitnow"] as const).map(
+                (src) => (
+                  <Button
+                    key={src}
+                    size="sm"
+                    variant={liveSource === src ? "primary" : "outline"}
+                    aria-pressed={liveSource === src}
+                    onClick={() => setLiveSource(src)}
+                    className={src === "onlinejobs.ph" ? "" : "capitalize"}
+                  >
+                    {src === "all"
+                      ? "All Boards"
+                      : src === "onlinejobs.ph"
+                        ? "OnlineJobs.ph"
+                        : src}
+                  </Button>
+                ),
+              )
             ) : (
               <>
                 {(["all", "remote", "hybrid", "onsite"] as const).map(
@@ -583,7 +589,7 @@ export default function JobsPage() {
               className="h-4 w-4 animate-spin text-primary"
               aria-hidden="true"
             />
-            Fetching live remote jobs from Jobicy & Arbeitnow...
+            Fetching live remote jobs from OnlineJobs.ph, Jobicy & Arbeitnow...
           </Card>
         ) : (
           <>

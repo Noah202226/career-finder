@@ -1,6 +1,6 @@
 import type { ExperienceLevel, JobRecord } from "@/lib/types";
 
-export type LiveJobSource = "Jobicy" | "Arbeitnow";
+export type LiveJobSource = "OnlineJobs.ph" | "Jobicy" | "Arbeitnow";
 
 export interface LiveJobListing extends JobRecord {
   source: LiveJobSource;

@@ -9,6 +9,7 @@ import {
   type LiveJobSource,
   type LiveJobsResponse,
 } from "@/lib/live-jobs";
+import { fetchOnlineJobsPh } from "@/lib/onlinejobs-ph";
 
 interface JobicyRawJob {
   id: number | string;
@@ -154,6 +155,13 @@ export async function GET(request: Request) {
     promise: Promise<LiveJobListing[]>;
   }> = [];
 
+  if (
+    sourceFilter === "all" ||
+    sourceFilter === "onlinejobs.ph" ||
+    sourceFilter === "onlinejobsph"
+  ) {
+    tasks.push({ name: "OnlineJobs.ph", promise: fetchOnlineJobsPh(query) });
+  }
   if (sourceFilter === "all" || sourceFilter === "jobicy") {
     tasks.push({ name: "Jobicy", promise: fetchJobicy(query) });
   }

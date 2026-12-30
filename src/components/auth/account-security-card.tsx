@@ -8,7 +8,7 @@ import { authClient } from "@/lib/auth-client";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 
 export function AccountSecurityCard() {
   const status = useQuery(api.auth.getPasswordStatus);
@@ -117,8 +117,7 @@ export function AccountSecurityCard() {
         {hasPassword ? (
           <label className="block space-y-1 text-xs font-medium sm:col-span-2">
             <span>Current Password</span>
-            <Input
-              type="password"
+            <PasswordInput
               required
               autoComplete="current-password"
               placeholder="Enter current password"
@@ -130,8 +129,7 @@ export function AccountSecurityCard() {
 
         <label className="block space-y-1 text-xs font-medium">
           <span>New Password (min 8 chars)</span>
-          <Input
-            type="password"
+          <PasswordInput
             required
             minLength={8}
             autoComplete="new-password"
@@ -143,8 +141,7 @@ export function AccountSecurityCard() {
 
         <label className="block space-y-1 text-xs font-medium">
           <span>Confirm Password</span>
-          <Input
-            type="password"
+          <PasswordInput
             required
             minLength={8}
             autoComplete="new-password"

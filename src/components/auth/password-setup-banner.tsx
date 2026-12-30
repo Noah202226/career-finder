@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, KeyRound, Loader2, X } from "lucide-react";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { DialogContent, DialogRoot } from "@/components/ui/dialog";
 
 export function PasswordSetupBanner() {
@@ -123,8 +123,7 @@ export function PasswordSetupBanner() {
 
               <label className="block space-y-1 text-xs font-medium">
                 <span>New Password (min 8 characters)</span>
-                <Input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   autoComplete="new-password"
@@ -136,8 +135,7 @@ export function PasswordSetupBanner() {
 
               <label className="block space-y-1 text-xs font-medium">
                 <span>Confirm Password</span>
-                <Input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   autoComplete="new-password"

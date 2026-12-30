@@ -10,3 +10,4 @@
 
 ## Headless UI Primitives
 - Dialogs (`src/components/ui/dialog.tsx`) and Tabs (`src/components/ui/tabs.tsx`) use `@base-ui/react` with the `render` prop for custom trigger/close elements.
+- Password fields MUST use `PasswordInput` (`src/components/ui/password-input.tsx`) so every password input includes an accessible show/hide visibility toggle.

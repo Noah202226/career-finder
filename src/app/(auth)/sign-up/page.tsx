@@ -11,6 +11,7 @@ import { useCareerStore } from "@/components/providers/career-store-provider";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Badge } from "@/components/ui/badge";
 
 function GoogleSignUpGate({
@@ -303,8 +304,7 @@ function SignUpForm() {
 
               <label className="block space-y-1 text-xs font-medium">
                 <span>Password (min 8 characters)</span>
-                <Input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   autoComplete="new-password"

@@ -39,20 +39,39 @@ function resolveRequestOrigin(
       : source && "request" in source
         ? source.request?.headers
         : undefined;
-  const origin = headers?.get("origin")?.trim();
-  if (!origin) return siteUrl;
-  try {
-    const parsed = new URL(origin);
-    if (
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname.endsWith(".vercel.app") ||
-      getTrustedOrigins().includes(parsed.origin)
-    ) {
-      return parsed.origin;
+
+  const candidates: string[] = [];
+  const originHeader = headers?.get("origin")?.trim();
+  if (originHeader) candidates.push(originHeader);
+
+  const refererHeader = headers?.get("referer")?.trim();
+  if (refererHeader) candidates.push(refererHeader);
+
+  const forwardedHost = headers?.get("x-forwarded-host")?.trim();
+  if (forwardedHost) {
+    const proto =
+      headers?.get("x-forwarded-proto")?.trim() ||
+      (forwardedHost.startsWith("localhost") ||
+      forwardedHost.startsWith("127.0.0.1")
+        ? "http"
+        : "https");
+    candidates.push(`${proto}://${forwardedHost}`);
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = new URL(candidate);
+      if (
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" ||
+        parsed.hostname.endsWith(".vercel.app") ||
+        getTrustedOrigins().includes(parsed.origin)
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed candidate
     }
-  } catch {
-    // Fall back to configured siteUrl
   }
   return siteUrl;
 }
